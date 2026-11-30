@@ -18,7 +18,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "2.1.3"
+	version          = "2.1.4"
 )
 
 type appConfig struct {
@@ -30,6 +30,7 @@ type appConfig struct {
 	secrets bool
 	ai      bool
 	update  bool
+	version bool
 }
 
 func buildFlagSet(cfg *appConfig) *flag.FlagSet {
@@ -44,6 +45,7 @@ func buildFlagSet(cfg *appConfig) *flag.FlagSet {
 	fs.BoolVar(&cfg.secrets, "secrets", true, "detect exposed secrets in crawled content")
 	fs.BoolVar(&cfg.ai, "ai", false, "LLM triage via Claude/ChatGPT/DeepSeek/Z.AI/Gemini/OpenRouter/Groq/Ollama (set a provider API key)")
 	fs.BoolVar(&cfg.update, "update", false, "self-update to the latest GitHub release")
+	fs.BoolVar(&cfg.version, "version", false, "print installed version and exit")
 	return fs
 }
 
@@ -56,7 +58,7 @@ func handleFlagError(err error) {
 		return
 	}
 	fmt.Printf("[-] %v\n", err)
-	fmt.Printf("[i] You are running autorecon v%s\n", version)
+	fmt.Printf("[i] You are running autorecon v%s — verify anytime with: autorecon -version\n", version)
 	fmt.Println("[i] If this flag exists in a newer release, your installed binary is outdated.")
 	fmt.Println("[i] Reinstall:  go install github.com/zapstiko/autorecon@latest")
 	fmt.Println("[i] Releases:   https://github.com/zapstiko/autorecon/releases")
@@ -71,6 +73,11 @@ func main() {
 
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		handleFlagError(err)
+		return
+	}
+
+	if cfg.version {
+		fmt.Printf("autorecon v%s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return
 	}
 

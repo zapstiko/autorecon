@@ -68,6 +68,30 @@ Download a prebuilt binary from the [releases page](https://github.com/zapstiko/
 go install github.com/zapstiko/autorecon@latest
 ```
 
+Make sure the Go bin directory is in your `PATH`:
+
+```bash
+export PATH=$PATH:$(go env GOPATH)/bin
+```
+
+> **`@latest` gave you an old version?** The Go module proxy may have cached
+> the version list from before v2.x was published. Pin the version or bypass
+> the proxy:
+>
+> ```bash
+> # Pin the exact version (always works):
+> go install github.com/zapstiko/autorecon@v2.1.4
+>
+> # Or fetch straight from GitHub, skipping the proxy cache:
+> GOPROXY=direct go install github.com/zapstiko/autorecon@latest
+> ```
+
+Verify what you're running:
+
+```bash
+autorecon -version    # e.g. autorecon v2.1.4 (darwin/arm64)
+```
+
 ### From source
 
 ```bash
@@ -147,6 +171,7 @@ autorecon -update
 | `-secrets` | `true` | Secrets detection in crawled content |
 | `-ai` | `false` | LLM triage (Claude / ChatGPT / DeepSeek / Z.AI / Gemini / OpenRouter / Groq / Ollama) |
 | `-update` | — | Self-update to the latest GitHub release |
+| `-version` | — | Print installed version and exit |
 
 List files support blank lines and `#` comments. Duplicate targets are deduplicated automatically.
 

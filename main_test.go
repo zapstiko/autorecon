@@ -145,7 +145,7 @@ func TestFlagSet(t *testing.T) {
 	var cfg appConfig
 	fs := buildFlagSet(&cfg)
 
-	for _, name := range []string{"target", "list", "output", "workers", "cve", "secrets", "ai", "update"} {
+	for _, name := range []string{"target", "list", "output", "workers", "cve", "secrets", "ai", "update", "version"} {
 		if fs.Lookup(name) == nil {
 			t.Errorf("flag -%s is missing", name)
 		}
