@@ -131,6 +131,9 @@ func TestNmapTCPFlags(t *testing.T) {
 	if !strings.Contains(root, "-sS") || !strings.Contains(root, "-O") {
 		t.Fatalf("root flags should include -sS and -O, got %q", root)
 	}
+	if !strings.Contains(root, "--reason") {
+		t.Fatalf("root flags should include --reason, got %q", root)
+	}
 
 	nonRoot := nmapTCPFlags(false)
 	if strings.Contains(nonRoot, "-sS") || strings.Contains(nonRoot, "-O") {
@@ -138,6 +141,9 @@ func TestNmapTCPFlags(t *testing.T) {
 	}
 	if !strings.Contains(nonRoot, "-sT") {
 		t.Fatalf("non-root flags should use connect scan -sT, got %q", nonRoot)
+	}
+	if !strings.Contains(nonRoot, "--reason") {
+		t.Fatalf("non-root flags should include --reason, got %q", nonRoot)
 	}
 }
 

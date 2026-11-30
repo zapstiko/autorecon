@@ -22,7 +22,7 @@ A fast, concurrent reconnaissance and vulnerability scanner written in Go. Give 
 
 | Tool | Purpose | Output file |
 |------|---------|-------------|
-| `nmap` (TCP) | Full-port scan with service/version/OS detection | `nmap_tcp.txt` |
+| `nmap` (TCP) | Full-port scan with service/version/OS detection + port-state reasons (`--reason`) | `nmap_tcp.txt` |
 | `nmap` (UDP) | Top-1000 UDP ports with `-A` | `nmap_udp.txt` |
 | `sslscan` | TLS/SSL configuration and cipher analysis | `sslscan.txt` |
 | `waybackurls` | Historical URL discovery (domains only) | `wayback.txt` |

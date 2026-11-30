@@ -18,7 +18,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "1.1.0"
+	version          = "1.1.1"
 )
 
 type appConfig struct {
@@ -374,11 +374,12 @@ func isRoot() bool {
 // nmapTCPFlags picks the TCP scan mode based on privileges:
 // root gets SYN scan + OS fingerprinting, everyone else gets a
 // connect scan that still covers every port with scripts + versions.
+// --reason makes nmap report why each port landed in its state.
 func nmapTCPFlags(priv bool) string {
 	if priv {
-		return "-sS -sC -sV -T4 -p- -Pn -O"
+		return "-sS --reason -sC -sV -T4 -p- -Pn -O"
 	}
-	return "-sT -sC -sV -T4 -p- -Pn"
+	return "-sT --reason -sC -sV -T4 -p- -Pn"
 }
 
 func getenv(key, fallback string) string {
