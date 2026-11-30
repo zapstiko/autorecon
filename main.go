@@ -15,6 +15,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
+	version          = "2.0.0"
 )
 
 func main() {
@@ -22,7 +23,16 @@ func main() {
 	list := flag.String("list", "", "file containing domains/IPs, one per line")
 	outputDir := flag.String("output", defaultOutputDir, "output directory")
 	workers := flag.Int("workers", defaultWorkers, "number of concurrent scans")
+	cve := flag.Bool("cve", true, "CVE enrichment from NVD + CISA KEV catalog")
+	secrets := flag.Bool("secrets", true, "detect exposed secrets in crawled content")
+	ai := flag.Bool("ai", false, "LLM triage of findings (requires OPENAI_API_KEY)")
+	update := flag.Bool("update", false, "self-update to the latest GitHub release")
 	flag.Parse()
+
+	if *update {
+		selfUpdate()
+		return
+	}
 
 	if *target == "" && *list == "" {
 		printUsage()
@@ -89,6 +99,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	opts := scanOptions{
+		CVE:     *cve,
+		Secrets: *secrets,
+		AI:      *ai,
+	}
+
 	sem := make(chan struct{}, *workers)
 	var wg sync.WaitGroup
 
@@ -101,7 +117,7 @@ func main() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			runScan(target, *outputDir)
+			runScan(target, *outputDir, opts)
 		}(targetValue)
 	}
 
@@ -110,20 +126,40 @@ func main() {
 }
 
 func printUsage() {
+	fmt.Printf("autorecon v%s — automated recon & vulnerability scanner\n\n", version)
 	fmt.Println("Usage:")
-	fmt.Println("  ./scanner -target api.example.com")
-	fmt.Println("  ./scanner -target domains.txt")
-	fmt.Println("  ./scanner -list domains.txt")
+	fmt.Println("  ./autorecon -target api.example.com")
+	fmt.Println("  ./autorecon -target domains.txt")
+	fmt.Println("  ./autorecon -list domains.txt")
+	fmt.Println("")
+	fmt.Println("Flags:")
+	fmt.Println("  -cve       CVE enrichment from NVD + CISA KEV (default: on)")
+	fmt.Println("  -secrets   secrets detection in crawled content (default: on)")
+	fmt.Println("  -ai        LLM triage, needs OPENAI_API_KEY (default: off)")
+	fmt.Println("  -update    self-update to the latest GitHub release")
+	fmt.Println("")
+	fmt.Println("Environment:")
+	fmt.Println("  NVD_API_KEY      faster NVD lookups (50 req/30s)")
+	fmt.Println("  OPENAI_API_KEY   enables -ai triage")
+	fmt.Println("  OPENAI_BASE_URL  OpenAI-compatible endpoint (OpenRouter, Groq, Ollama...)")
+	fmt.Println("  OPENAI_MODEL     model name (default: gpt-4o-mini)")
 	fmt.Println("")
 	fmt.Println("Examples:")
-	fmt.Println("  ./scanner -target api.example.com")
-	fmt.Println("  ./scanner -target https://api.example.com/login")
-	fmt.Println("  ./scanner -target 192.168.1.10")
-	fmt.Println("  ./scanner -list domains.txt")
-	fmt.Println("  ./scanner -list domains.txt -output results -workers 5")
+	fmt.Println("  ./autorecon -target api.example.com")
+	fmt.Println("  ./autorecon -target https://api.example.com/login")
+	fmt.Println("  ./autorecon -target 192.168.1.10")
+	fmt.Println("  ./autorecon -list domains.txt -output results -workers 5")
+	fmt.Println("  ./autorecon -list domains.txt -ai")
+	fmt.Println("  ./autorecon -update")
 }
 
-func runScan(target, baseOutputDir string) {
+type scanOptions struct {
+	CVE     bool
+	Secrets bool
+	AI      bool
+}
+
+func runScan(target, baseOutputDir string, opts scanOptions) {
 	baseTarget := getBaseTarget(target)
 	outDir := filepath.Join(baseOutputDir, baseTarget)
 
@@ -186,20 +222,25 @@ func runScan(target, baseOutputDir string) {
 	))
 
 	// ---------------------------
-	// DIRSEARCH
+	// DIRSEARCH (live stream: payloads flash on the status line
+	// as they are tried — only valid hits stay in the terminal)
 	// ---------------------------
-	run(fmt.Sprintf(
-		`dirsearch --full-url -e php,cgi,htm,html,shtm,shtml,js,txt,bak,zip,old,conf,log,pl,asp,aspx,jsp,sql,db,sqlite,mdb,tar,gz,7z,rar,json,xml,yml,yaml,ini,java,py,rb,php3,php4,php5 --random-agent --recursive -R 3 -t 20 --exclude-status=404 --follow-redirects --delay=0.1 -u "%s" -i 200 -o "%s/dirsearch.txt"`,
-		url, outDir,
-	))
+	dirsearchCmd := fmt.Sprintf(
+		`dirsearch --full-url -e php,cgi,htm,html,shtm,shtml,js,txt,bak,zip,old,conf,log,pl,asp,aspx,jsp,sql,db,sqlite,mdb,tar,gz,7z,rar,json,xml,yml,yaml,ini,java,py,rb,php3,php4,php5 --random-agent --recursive -R 3 -t 20 --follow-redirects --delay=0.1 -u "%s" 2>&1`,
+		url,
+	)
+	dirsearchHits := streamCmd(dirsearchCmd, "dirsearch", isDirsearchHit)
+	writeLines(filepath.Join(outDir, "dirsearch.txt"), dirsearchHits)
 
 	// ---------------------------
-	// NUCLEI ONLY ON TARGET
+	// NUCLEI (live stream: findings stay in the terminal,
+	// progress keeps overwriting the status line)
 	// ---------------------------
-	run(fmt.Sprintf(
-		`nuclei -severity info,low,medium,high,critical -silent -u "%s" -o "%s/nuclei.txt"`,
+	nucleiCmd := fmt.Sprintf(
+		`nuclei -severity info,low,medium,high,critical -silent -stats -u "%s" -o "%s/nuclei.txt" 2>&1`,
 		url, outDir,
-	))
+	)
+	streamCmd(nucleiCmd, "nuclei", isNucleiFinding)
 
 	fmt.Println("[+] Completed:", target)
 	fmt.Println("--------------------------------------------------")
@@ -239,6 +280,13 @@ func buildURL(target string) string {
 
 func isIP(s string) bool {
 	return net.ParseIP(s) != nil
+}
+
+func getenv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func isTxtFile(s string) bool {

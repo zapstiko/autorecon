@@ -4,14 +4,18 @@
 [![Release](https://img.shields.io/github/v/release/zapstiko/autorecon)](https://github.com/zapstiko/autorecon/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A fast, concurrent reconnaissance scanner written in Go. Give it a domain, IP, or list of targets and it runs a full battery of recon tools in parallel, organizing every result into a clean per-target output directory.
+A fast, concurrent reconnaissance and vulnerability scanner written in Go. Give it a domain, IP, or list of targets and it runs a full battery of recon tools in parallel — then enriches the results with CVEs, secrets detection, and optional AI triage.
 
 ## Features
 
 - **Single target or bulk list scanning** — pass one host, a `.txt` file, or a list file
 - **Concurrent scanning** with a configurable worker pool
-- **Automatic target normalization** — strips `http://`/`https://`, paths, duplicates, and comments
-- **Smart protocol selection** — IPs default to `http://`, domains to `https://`
+- **Automatic target normalization** — strips schemes/paths, deduplicates, skips comments
+- **Live payload stream** — watch every payload being tried on a rolling status line; only valid findings stay in the terminal
+- **CVE enrichment** — fingerprints nmap services, matches them against the NVD database and the CISA Known Exploited (KEV) catalog, sorted worst-first with CVSS scores
+- **Secrets detection** — downloads and scans crawled JavaScript + output files for AWS keys, API tokens, JWTs, private keys, internal endpoints
+- **AI triage** — sends consolidated findings to any OpenAI-compatible LLM for an executive summary and prioritized next steps
+- **Self-update** — `./autorecon -update` pulls the latest GitHub release binary automatically
 - **Organized output** — one folder per target, one file per tool
 
 ## Tools Run Per Target
@@ -19,12 +23,20 @@ A fast, concurrent reconnaissance scanner written in Go. Give it a domain, IP, o
 | Tool | Purpose | Output file |
 |------|---------|-------------|
 | `nmap` (TCP) | Full-port scan with service/version/OS detection | `nmap_tcp.txt` |
-| `nmap` (UDP) | Top-1000 UDP ports with ` -A ` | `nmap_udp.txt` |
+| `nmap` (UDP) | Top-1000 UDP ports with `-A` | `nmap_udp.txt` |
 | `sslscan` | TLS/SSL configuration and cipher analysis | `sslscan.txt` |
 | `waybackurls` | Historical URL discovery (domains only) | `wayback.txt` |
 | `katana` | Depth-10 crawling with JSON output | `katana.txt` |
-| `dirsearch` | Recursive directory/file brute force | `dirsearch.txt` |
-| `nuclei` | Vulnerability scanning (all severities) | `nuclei.txt` |
+| `dirsearch` | Recursive directory brute force (streamed live) | `dirsearch.txt` |
+| `nuclei` | Vulnerability scanning, all severities (streamed live) | `nuclei.txt` |
+
+Plus autorecon's own analysis:
+
+| Module | Purpose | Output file |
+|--------|---------|-------------|
+| CVE enrichment | NVD + CISA KEV matching from nmap fingerprints | `cve_report.txt` |
+| Secrets detection | Credential/secret patterns in crawled content & JS | `secrets.txt` |
+| AI triage | LLM executive summary & prioritization (optional) | `ai_triage.md` |
 
 ## Requirements
 
@@ -48,7 +60,7 @@ go install github.com/projectdiscovery/nuclei/v2/cmd/nuclei@latest
 
 ### From a release
 
-Download a prebuilt binary from the [releases page](https://github.com/zapstiko/autorecon/releases) (Linux, macOS, and Windows builds are created automatically on each tag).
+Download a prebuilt binary from the [releases page](https://github.com/zapstiko/autorecon/releases) (Linux, macOS Intel/Apple Silicon, and Windows builds are created automatically on each tag).
 
 ### With Go
 
@@ -64,12 +76,23 @@ cd autorecon
 make build
 ```
 
+## Self-Update
+
+Already installed? One command pulls the latest release and replaces your binary:
+
+```bash
+./autorecon -update
+```
+
+It checks GitHub Releases, downloads the build for your platform (`autorecon-<os>-<arch>`), and atomically swaps it in. If you're already on the latest version it tells you and exits.
+
 ## Usage
 
 ```
 autorecon -target api.example.com
 autorecon -target domains.txt
 autorecon -list domains.txt
+autorecon -update
 ```
 
 ### Examples
@@ -86,6 +109,12 @@ autorecon -list domains.txt
 
 # Scan every target in a file with 5 workers
 ./autorecon -list domains.txt -output results -workers 5
+
+# Full pipeline with AI triage at the end
+./autorecon -list domains.txt -ai
+
+# Skip the slower add-ons
+./autorecon -target api.example.com -cve=false -secrets=false
 ```
 
 ### Flags
@@ -96,8 +125,58 @@ autorecon -list domains.txt
 | `-list` | — | File containing domains/IPs, one per line |
 | `-output` | `results` | Output directory |
 | `-workers` | `3` | Number of concurrent scans |
+| `-cve` | `true` | CVE enrichment from NVD + CISA KEV |
+| `-secrets` | `true` | Secrets detection in crawled content |
+| `-ai` | `false` | LLM triage of findings (needs `OPENAI_API_KEY`) |
+| `-update` | — | Self-update to the latest GitHub release |
 
 List files support blank lines and `#` comments. Duplicate targets are deduplicated automatically.
+
+### Environment Variables
+
+| Variable | Used by | Description |
+|----------|---------|-------------|
+| `NVD_API_KEY` | CVE enrichment | 10x faster NVD lookups (50 req/30s vs 5) — free from [NVD](https://nvd.nist.gov/developers/request-an-api-key) |
+| `OPENAI_API_KEY` | AI triage | Required for `-ai` |
+| `OPENAI_BASE_URL` | AI triage | Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, Ollama, LM Studio) |
+| `OPENAI_MODEL` | AI triage | Model name (default `gpt-4o-mini`) |
+
+Example with OpenRouter:
+
+```bash
+export OPENAI_API_KEY=sk-or-...
+export OPENAI_BASE_URL=https://openrouter.ai/api/v1
+export OPENAI_MODEL=anthropic/claude-3.5-sonnet
+./autorecon -target api.example.com -ai
+```
+
+## Live Payload Stream
+
+While dirsearch and nuclei run, autorecon streams their output through a filter:
+
+- A **rolling status line** (dim yellow) continuously shows the payload/path being tried right now — `[dirsearch] /admin.php (404)` — overwriting itself so the terminal never floods
+- **Only valid findings** (HTTP 200/3xx/401/403, nuclei detections) are printed permanently in green
+- The same filtered results are what get written to `dirsearch.txt`
+
+```
+[+] [dirsearch] [22:15:04]  200    237L   721W   1203C "http://target/admin"
+[dirsearch] /backup.zip (404)
+[+] [nuclei] [cve-2021-44228] [critical] [http://target] Apache Log4j2 RCE
+```
+
+## CVE Enrichment & KEV
+
+autorecon parses versioned services from the nmap output (e.g. `Apache httpd 2.4.49`), queries the [NVD 2.0 API](https://nvd.nist.gov/developers/vulnerabilities), filters matches to CVEs whose description references the exact version, scores them via CVSS, and cross-checks every hit against the [CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog). Known-exploited issues are surfaced first and flagged:
+
+```
+[CRITICAL] CVSS 9.8 | CVE-2021-41773 | Apache httpd 2.4.49
+  Path traversal vulnerability in Apache HTTP Server 2.4.49...
+  [!!] LISTED IN CISA KEV — ACTIVELY EXPLOITED IN THE WILD (added 2021-10-08) — used in ransomware campaigns
+```
+
+## Secrets Detection
+
+autorecon scans `wayback.txt`, `katana.txt`, `dirsearch.txt`, and downloads up to 50 first-party JavaScript files, matching 27 credential patterns: AWS keys, GitHub/Slack/Stripe/Twilio/SendGrid tokens, JWTs, private key blocks, internal endpoints, and more. Obvious placeholders (`example`, `changeme`, `your-api-key`) are filtered automatically.
 
 ## Output Structure
 
@@ -109,8 +188,11 @@ results/
     ├── sslscan.txt
     ├── wayback.txt
     ├── katana.txt
-    ├── dirsearch.txt
-    └── nuclei.txt
+    ├── dirsearch.txt      # valid hits only
+    ├── nuclei.txt
+    ├── cve_report.txt     # NVD + CISA KEV, sorted worst-first
+    ├── secrets.txt        # credential patterns, sorted by severity
+    └── ai_triage.md       # LLM summary (with -ai)
 ```
 
 ## License
