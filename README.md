@@ -74,23 +74,6 @@ Make sure the Go bin directory is in your `PATH`:
 export PATH=$PATH:$(go env GOPATH)/bin
 ```
 
-> **Why did `@latest` used to install the old v1.0.0?** Go modules treat this
-> repo as a **v1 module** (the module path has no `/v2` suffix), and Go's
-> `@latest` only resolves tags matching the module's major version — so the
-> v2.x tags were invisible to `go install`. Releases now continue as
-> **v1.x**, which makes `@latest` always resolve to the newest build.
-> You can also pin any exact version:
->
-> ```bash
-> go install github.com/zapstiko/autorecon@v1.1.1
-> ```
-
-Verify what you're running:
-
-```bash
-autorecon -version    # e.g. autorecon v1.1.1 (darwin/arm64)
-```
-
 ### From source
 
 ```bash
