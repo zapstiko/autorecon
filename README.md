@@ -58,6 +58,21 @@ go install github.com/projectdiscovery/nuclei/v2/cmd/nuclei@latest
 
 ## Installation
 
+### Quick install (recommended — one line)
+
+```bash
+curl -sL https://raw.githubusercontent.com/zapstiko/autorecon/main/install.sh | bash
+```
+
+The installer handles everything automatically:
+
+- Removes **stale v1.x copies** lurking in your PATH (a common cause of `flag provided but not defined: -update`)
+- Downloads the latest release binary for your OS/arch — **no Go toolchain needed**, bypasses the Go module proxy cache entirely
+- Picks a writable install dir (`/usr/local/bin` → `~/.local/bin` → `~/go/bin`)
+- Verifies the install with `autorecon -version`
+
+> Review the script first: [install.sh](install.sh)
+
 ### From a release
 
 Download a prebuilt binary from the [releases page](https://github.com/zapstiko/autorecon/releases) (Linux, macOS Intel/Apple Silicon, and Windows builds are created automatically on each tag).
