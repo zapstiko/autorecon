@@ -141,6 +141,30 @@ func TestNmapTCPFlags(t *testing.T) {
 	}
 }
 
+func TestFlagSet(t *testing.T) {
+	var cfg appConfig
+	fs := buildFlagSet(&cfg)
+
+	for _, name := range []string{"target", "list", "output", "workers", "cve", "secrets", "ai", "update"} {
+		if fs.Lookup(name) == nil {
+			t.Errorf("flag -%s is missing", name)
+		}
+	}
+
+	if err := fs.Parse([]string{"-bogus"}); err == nil || !strings.Contains(err.Error(), "-bogus") {
+		t.Fatalf("expected error for unknown flag, got %v", err)
+	}
+
+	cfg2 := appConfig{}
+	fs2 := buildFlagSet(&cfg2)
+	if err := fs2.Parse([]string{"-target", "x.com", "-workers", "5", "-ai"}); err != nil {
+		t.Fatalf("valid args failed to parse: %v", err)
+	}
+	if cfg2.target != "x.com" || cfg2.workers != 5 || !cfg2.ai || cfg2.secrets != true {
+		t.Fatalf("parsed config wrong: %+v", cfg2)
+	}
+}
+
 func clearAIEnv(t *testing.T) {
 	for _, k := range []string{
 		"AI_PROVIDER", "AI_MODEL",

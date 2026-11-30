@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -16,39 +18,83 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "2.1.1"
+	version          = "2.1.2"
 )
 
-func main() {
-	target := flag.String("target", "", "single domain/IP to scan, or a .txt file")
-	list := flag.String("list", "", "file containing domains/IPs, one per line")
-	outputDir := flag.String("output", defaultOutputDir, "output directory")
-	workers := flag.Int("workers", defaultWorkers, "number of concurrent scans")
-	cve := flag.Bool("cve", true, "CVE enrichment from NVD + CISA KEV catalog")
-	secrets := flag.Bool("secrets", true, "detect exposed secrets in crawled content")
-	ai := flag.Bool("ai", false, "LLM triage via Claude/ChatGPT/DeepSeek/Z.AI/Gemini/OpenRouter/Groq/Ollama (set a provider API key)")
-	update := flag.Bool("update", false, "self-update to the latest GitHub release")
-	flag.Parse()
+type appConfig struct {
+	target  string
+	list    string
+	output  string
+	workers int
+	cve     bool
+	secrets bool
+	ai      bool
+	update  bool
+}
 
-	if *update {
+func buildFlagSet(cfg *appConfig) *flag.FlagSet {
+	fs := flag.NewFlagSet("autorecon", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // errors are handled with friendly hints
+
+	fs.StringVar(&cfg.target, "target", "", "single domain/IP to scan, or a .txt file")
+	fs.StringVar(&cfg.list, "list", "", "file containing domains/IPs, one per line")
+	fs.StringVar(&cfg.output, "output", defaultOutputDir, "output directory")
+	fs.IntVar(&cfg.workers, "workers", defaultWorkers, "number of concurrent scans")
+	fs.BoolVar(&cfg.cve, "cve", true, "CVE enrichment from NVD + CISA KEV catalog")
+	fs.BoolVar(&cfg.secrets, "secrets", true, "detect exposed secrets in crawled content")
+	fs.BoolVar(&cfg.ai, "ai", false, "LLM triage via Claude/ChatGPT/DeepSeek/Z.AI/Gemini/OpenRouter/Groq/Ollama (set a provider API key)")
+	fs.BoolVar(&cfg.update, "update", false, "self-update to the latest GitHub release")
+	return fs
+}
+
+// handleFlagError turns unknown-flag errors into actionable guidance.
+// The most common cause: an old v1.x binary where -update / -ai do not
+// exist yet (v1 cannot self-update — reinstall once manually).
+func handleFlagError(err error) {
+	if errors.Is(err, flag.ErrHelp) {
+		printUsage()
+		return
+	}
+	fmt.Printf("[-] %v\n", err)
+	fmt.Printf("[i] You are running autorecon v%s\n", version)
+	fmt.Println("[i] If this flag exists in a newer release, your installed binary is outdated.")
+	fmt.Println("[i] Reinstall:  go install github.com/zapstiko/autorecon@latest")
+	fmt.Println("[i] Releases:   https://github.com/zapstiko/autorecon/releases")
+	fmt.Println("")
+	printUsage()
+	os.Exit(1)
+}
+
+func main() {
+	var cfg appConfig
+	fs := buildFlagSet(&cfg)
+
+	if err := fs.Parse(os.Args[1:]); err != nil {
+		handleFlagError(err)
+		return
+	}
+
+	if cfg.update {
 		selfUpdate()
 		return
 	}
 
-	if *target == "" && *list == "" {
+	fmt.Printf("[*] autorecon v%s\n", version)
+
+	if cfg.target == "" && cfg.list == "" {
 		printUsage()
 		os.Exit(1)
 	}
 
-	if *target != "" && *list != "" {
+	if cfg.target != "" && cfg.list != "" {
 		fmt.Println("[-] Use either -target or -list, not both.")
 		os.Exit(1)
 	}
 
 	var targets []string
 
-	if *target != "" {
-		t := strings.TrimSpace(*target)
+	if cfg.target != "" {
+		t := strings.TrimSpace(cfg.target)
 		if isTxtFile(t) && fileExists(t) {
 			fmt.Printf("[*] Detected file input in -target: %s\n", t)
 			targets = readLines(t)
@@ -57,12 +103,12 @@ func main() {
 		}
 	}
 
-	if *list != "" {
-		if !fileExists(*list) {
-			fmt.Printf("[-] List file not found: %s\n", *list)
+	if cfg.list != "" {
+		if !fileExists(cfg.list) {
+			fmt.Printf("[-] List file not found: %s\n", cfg.list)
 			os.Exit(1)
 		}
-		targets = readLines(*list)
+		targets = readLines(cfg.list)
 	}
 
 	var cleaned []string
@@ -95,18 +141,22 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := os.MkdirAll(*outputDir, 0755); err != nil {
+	if err := os.MkdirAll(cfg.output, 0755); err != nil {
 		fmt.Printf("[-] Failed to create output directory: %v\n", err)
 		os.Exit(1)
 	}
 
 	opts := scanOptions{
-		CVE:     *cve,
-		Secrets: *secrets,
-		AI:      *ai,
+		CVE:     cfg.cve,
+		Secrets: cfg.secrets,
+		AI:      cfg.ai,
 	}
 
-	sem := make(chan struct{}, *workers)
+	if cfg.workers < 1 {
+		cfg.workers = defaultWorkers
+	}
+
+	sem := make(chan struct{}, cfg.workers)
 	var wg sync.WaitGroup
 
 	for _, t := range cleaned {
@@ -118,7 +168,7 @@ func main() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			runScan(target, *outputDir, opts)
+			runScan(target, cfg.output, opts)
 		}(targetValue)
 	}
 
