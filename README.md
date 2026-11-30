@@ -127,27 +127,58 @@ autorecon -update
 | `-workers` | `3` | Number of concurrent scans |
 | `-cve` | `true` | CVE enrichment from NVD + CISA KEV |
 | `-secrets` | `true` | Secrets detection in crawled content |
-| `-ai` | `false` | LLM triage of findings (needs `OPENAI_API_KEY`) |
+| `-ai` | `false` | LLM triage (Claude / ChatGPT / DeepSeek / Z.AI / Gemini / OpenRouter / Groq / Ollama) |
 | `-update` | — | Self-update to the latest GitHub release |
 
 List files support blank lines and `#` comments. Duplicate targets are deduplicated automatically.
 
-### Environment Variables
+### AI Platforms
+
+`-ai` works with any of these platforms — set **one** API key and it's auto-detected. If several are set, priority follows the table order. Force a specific one with `AI_PROVIDER=<name>`.
+
+| Platform | Environment key | Default model | Kind |
+|----------|-----------------|---------------|------|
+| **Anthropic Claude** | `ANTHROPIC_API_KEY` (or `CLAUDE_API_KEY`) | `claude-sonnet-4-5` | native Messages API |
+| **ChatGPT (OpenAI)** | `OPENAI_API_KEY` | `gpt-4o-mini` | OpenAI-compatible |
+| **DeepSeek** | `DEEPSEEK_API_KEY` | `deepseek-chat` | OpenAI-compatible |
+| **Z.AI (GLM)** | `ZAI_API_KEY` (or `ZHIPU_API_KEY`) | `glm-4.6` | OpenAI-compatible |
+| **Google Gemini** | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | `gemini-2.5-flash` | native generateContent API |
+| **OpenRouter** | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | OpenAI-compatible |
+| **Groq** | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | OpenAI-compatible |
+| **Ollama (local)** | `AI_PROVIDER=ollama` | `llama3.2` | OpenAI-compatible, no key |
+
+Global overrides:
+
+- `AI_MODEL` — use a different model on **any** platform (e.g. `AI_MODEL=claude-opus-4-1`)
+- `<PROVIDER>_BASE_URL` — point a provider at another endpoint (e.g. `ZAI_BASE_URL=https://open.bigmodel.cn/api/paas/v4` for mainland Zhipu, or `OPENAI_BASE_URL` for Azure-compatible gateways)
+
+Other variables:
 
 | Variable | Used by | Description |
 |----------|---------|-------------|
 | `NVD_API_KEY` | CVE enrichment | 10x faster NVD lookups (50 req/30s vs 5) — free from [NVD](https://nvd.nist.gov/developers/request-an-api-key) |
-| `OPENAI_API_KEY` | AI triage | Required for `-ai` |
-| `OPENAI_BASE_URL` | AI triage | Any OpenAI-compatible endpoint (OpenRouter, Groq, Together, Ollama, LM Studio) |
-| `OPENAI_MODEL` | AI triage | Model name (default `gpt-4o-mini`) |
 
-Example with OpenRouter:
+Examples with different platforms:
 
 ```bash
-export OPENAI_API_KEY=sk-or-...
-export OPENAI_BASE_URL=https://openrouter.ai/api/v1
-export OPENAI_MODEL=anthropic/claude-3.5-sonnet
+# Claude (Anthropic)
+export ANTHROPIC_API_KEY=sk-ant-...
 ./autorecon -target api.example.com -ai
+
+# Z.AI GLM
+export ZAI_API_KEY=...
+./autorecon -target api.example.com -ai
+
+# DeepSeek
+export DEEPSEEK_API_KEY=...
+./autorecon -target api.example.com -ai
+
+# Gemini with a specific model
+export GEMINI_API_KEY=...
+AI_MODEL=gemini-2.5-pro ./autorecon -target api.example.com -ai
+
+# Fully local & private with Ollama
+AI_PROVIDER=ollama AI_MODEL=llama3.2 ./autorecon -target api.example.com -ai
 ```
 
 ## Live Payload Stream
@@ -192,7 +223,7 @@ results/
     ├── nuclei.txt
     ├── cve_report.txt     # NVD + CISA KEV, sorted worst-first
     ├── secrets.txt        # credential patterns, sorted by severity
-    └── ai_triage.md       # LLM summary (with -ai)
+    └── ai_triage.md       # LLM summary — Claude/ChatGPT/DeepSeek/Z.AI/Gemini/... (with -ai)
 ```
 
 ## License

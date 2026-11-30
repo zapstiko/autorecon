@@ -15,7 +15,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "2.0.0"
+	version          = "2.1.0"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 	workers := flag.Int("workers", defaultWorkers, "number of concurrent scans")
 	cve := flag.Bool("cve", true, "CVE enrichment from NVD + CISA KEV catalog")
 	secrets := flag.Bool("secrets", true, "detect exposed secrets in crawled content")
-	ai := flag.Bool("ai", false, "LLM triage of findings (requires OPENAI_API_KEY)")
+	ai := flag.Bool("ai", false, "LLM triage via Claude/ChatGPT/DeepSeek/Z.AI/Gemini/OpenRouter/Groq/Ollama (set a provider API key)")
 	update := flag.Bool("update", false, "self-update to the latest GitHub release")
 	flag.Parse()
 
@@ -138,11 +138,19 @@ func printUsage() {
 	fmt.Println("  -ai        LLM triage, needs OPENAI_API_KEY (default: off)")
 	fmt.Println("  -update    self-update to the latest GitHub release")
 	fmt.Println("")
-	fmt.Println("Environment:")
-	fmt.Println("  NVD_API_KEY      faster NVD lookups (50 req/30s)")
-	fmt.Println("  OPENAI_API_KEY   enables -ai triage")
-	fmt.Println("  OPENAI_BASE_URL  OpenAI-compatible endpoint (OpenRouter, Groq, Ollama...)")
-	fmt.Println("  OPENAI_MODEL     model name (default: gpt-4o-mini)")
+	fmt.Println("AI platforms for -ai (set any ONE key; auto-detected):")
+	fmt.Println("  ANTHROPIC_API_KEY   Claude         (default: claude-sonnet-4-5)")
+	fmt.Println("  OPENAI_API_KEY      ChatGPT        (default: gpt-4o-mini)")
+	fmt.Println("  DEEPSEEK_API_KEY    DeepSeek       (default: deepseek-chat)")
+	fmt.Println("  ZAI_API_KEY         Z.AI GLM       (default: glm-4.6)")
+	fmt.Println("  GEMINI_API_KEY      Gemini         (default: gemini-2.5-flash)")
+	fmt.Println("  OPENROUTER_API_KEY  OpenRouter     (default: openai/gpt-4o-mini)")
+	fmt.Println("  GROQ_API_KEY        Groq           (default: llama-3.3-70b-versatile)")
+	fmt.Println("  AI_PROVIDER=ollama  Local Ollama   (default: llama3.2)")
+	fmt.Println("  AI_MODEL            override the model for any provider")
+	fmt.Println("")
+	fmt.Println("Other environment:")
+	fmt.Println("  NVD_API_KEY         faster NVD CVE lookups (50 req/30s)")
 	fmt.Println("")
 	fmt.Println("Examples:")
 	fmt.Println("  ./autorecon -target api.example.com")

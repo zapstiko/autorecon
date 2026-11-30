@@ -125,3 +125,93 @@ func TestAssetName(t *testing.T) {
 		t.Fatalf("unexpected asset name: %s", name)
 	}
 }
+
+func clearAIEnv(t *testing.T) {
+	for _, k := range []string{
+		"AI_PROVIDER", "AI_MODEL",
+		"ANTHROPIC_API_KEY", "CLAUDE_API_KEY",
+		"OPENAI_API_KEY", "DEEPSEEK_API_KEY",
+		"ZAI_API_KEY", "ZHIPU_API_KEY", "ZAI_BASE_URL",
+		"GEMINI_API_KEY", "GOOGLE_API_KEY",
+		"OPENROUTER_API_KEY", "GROQ_API_KEY", "OLLAMA_HOST",
+	} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestPickProvider(t *testing.T) {
+	clearAIEnv(t)
+
+	if p := pickProvider(); p != nil {
+		t.Fatalf("expected no provider with no keys set, got %s", p.Name)
+	}
+
+	t.Setenv("DEEPSEEK_API_KEY", "test")
+	if p := pickProvider(); p == nil || p.Name != "deepseek" {
+		t.Fatalf("expected deepseek, got %v", p)
+	}
+
+	t.Setenv("ANTHROPIC_API_KEY", "test")
+	if p := pickProvider(); p == nil || p.Name != "claude" {
+		t.Fatalf("expected claude (higher priority), got %v", p)
+	}
+
+	t.Setenv("AI_PROVIDER", "zai")
+	t.Setenv("ZAI_API_KEY", "test")
+	if p := pickProvider(); p == nil || p.Name != "zai" {
+		t.Fatalf("expected forced zai, got %v", p)
+	}
+
+	t.Setenv("AI_PROVIDER", "doesnotexist")
+	if p := pickProvider(); p != nil {
+		t.Fatalf("expected nil for unknown provider, got %v", p.Name)
+	}
+}
+
+func TestAIModelOverride(t *testing.T) {
+	clearAIEnv(t)
+	t.Setenv("AI_PROVIDER", "claude")
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+
+	p := pickProvider()
+	if p == nil {
+		t.Fatal("expected claude provider")
+	}
+	if got := p.model(); got != "claude-sonnet-4-5" {
+		t.Fatalf("default claude model = %q, want claude-sonnet-4-5", got)
+	}
+
+	t.Setenv("AI_MODEL", "claude-opus-4-1")
+	if got := p.model(); got != "claude-opus-4-1" {
+		t.Fatalf("AI_MODEL override = %q, want claude-opus-4-1", got)
+	}
+}
+
+func TestBaseURLOverride(t *testing.T) {
+	clearAIEnv(t)
+	zai := providerByName("zai")
+	if zai == nil {
+		t.Fatal("zai provider missing")
+	}
+	if got := zai.baseURL(); got != "https://api.z.ai/api/paas/v4" {
+		t.Fatalf("default zai base = %q", got)
+	}
+
+	t.Setenv("ZAI_BASE_URL", "https://open.bigmodel.cn/api/paas/v4/")
+	if got := zai.baseURL(); got != "https://open.bigmodel.cn/api/paas/v4" {
+		t.Fatalf("overridden zai base = %q", got)
+	}
+}
+
+func TestOllamaNoKey(t *testing.T) {
+	clearAIEnv(t)
+	t.Setenv("AI_PROVIDER", "ollama")
+
+	p := pickProvider()
+	if p == nil || p.Name != "ollama" {
+		t.Fatal("expected ollama without an API key")
+	}
+	if k := p.apiKey(); k != "" {
+		t.Fatalf("ollama should need no key, got %q", k)
+	}
+}
