@@ -1,0 +1,11 @@
+# Binaries
+autorecon
+scanner
+dist/
+
+# Scan results
+results/
+
+# Go
+*.test
+*.out
