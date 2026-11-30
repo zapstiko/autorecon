@@ -86,6 +86,17 @@ Already installed? One command pulls the latest release and replaces your binary
 
 It checks GitHub Releases, downloads the build for your platform (`autorecon-<os>-<arch>`), and atomically swaps it in. If you're already on the latest version it tells you and exits.
 
+## Privileges
+
+autorecon adapts to the privileges it runs with:
+
+| Mode | TCP scan | UDP scan | OS detection |
+|------|----------|----------|--------------|
+| `./autorecon ...` (normal user) | connect scan `-sT`, full port range + scripts + versions | skipped (noted in `nmap_udp.txt`) | off |
+| `sudo ./autorecon ...` | SYN scan `-sT`→`-sS` + OS fingerprint `-O` | top-1000 UDP with `-A` | on |
+
+No flags needed — it detects automatically. Run with sudo only when you want the extra depth.
+
 ## Usage
 
 ```

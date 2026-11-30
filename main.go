@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -15,7 +16,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "2.1.0"
+	version          = "2.1.1"
 )
 
 func main() {
@@ -178,24 +179,38 @@ func runScan(target, baseOutputDir string, opts scanOptions) {
 
 	url := buildURL(target)
 
+	priv := isRoot()
+
 	fmt.Println("[+] Scanning:", target)
 	fmt.Println("[+] Output:", outDir)
+	if !priv {
+		fmt.Println("[i] Running without root — TCP scan uses -sT (no OS detection), UDP scan skipped")
+		fmt.Println("[i] Full scan (SYN + OS fingerprint + UDP): sudo ./autorecon ...")
+	}
 
 	// ---------------------------
-	// NMAP TCP
+	// NMAP TCP (auto root/non-root)
 	// ---------------------------
 	run(fmt.Sprintf(
-		`nmap -sC -sV -T4 -p- -Pn -O -oN "%s/nmap_tcp.txt" "%s"`,
-		outDir, baseTarget,
+		`nmap %s -oN "%s/nmap_tcp.txt" "%s"`,
+		nmapTCPFlags(priv), outDir, baseTarget,
 	))
 
 	// ---------------------------
-	// NMAP UDP
+	// NMAP UDP (root only — raw sockets required)
 	// ---------------------------
-	run(fmt.Sprintf(
-		`nmap -vv --reason -Pn -T4 -sU -A --top-ports 1000 -oN "%s/nmap_udp.txt" "%s"`,
-		outDir, baseTarget,
-	))
+	if priv {
+		run(fmt.Sprintf(
+			`nmap -vv --reason -Pn -T4 -sU -A --top-ports 1000 -oN "%s/nmap_udp.txt" "%s"`,
+			outDir, baseTarget,
+		))
+	} else {
+		fmt.Println("[!] Skipping UDP scan: requires root privileges")
+		writeLines(filepath.Join(outDir, "nmap_udp.txt"), []string{
+			"# UDP scan skipped: nmap UDP scans require root privileges.",
+			"# Re-run with sudo to enable: sudo ./autorecon -target " + baseTarget,
+		})
+	}
 
 	// ---------------------------
 	// SSLSCAN
@@ -288,6 +303,25 @@ func buildURL(target string) string {
 
 func isIP(s string) bool {
 	return net.ParseIP(s) != nil
+}
+
+// isRoot reports whether the process runs with root privileges.
+// On Windows there is no euid — nmap manages its own privileges there.
+func isRoot() bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return os.Geteuid() == 0
+}
+
+// nmapTCPFlags picks the TCP scan mode based on privileges:
+// root gets SYN scan + OS fingerprinting, everyone else gets a
+// connect scan that still covers every port with scripts + versions.
+func nmapTCPFlags(priv bool) string {
+	if priv {
+		return "-sS -sC -sV -T4 -p- -Pn -O"
+	}
+	return "-sT -sC -sV -T4 -p- -Pn"
 }
 
 func getenv(key, fallback string) string {

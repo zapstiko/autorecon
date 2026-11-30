@@ -126,6 +126,21 @@ func TestAssetName(t *testing.T) {
 	}
 }
 
+func TestNmapTCPFlags(t *testing.T) {
+	root := nmapTCPFlags(true)
+	if !strings.Contains(root, "-sS") || !strings.Contains(root, "-O") {
+		t.Fatalf("root flags should include -sS and -O, got %q", root)
+	}
+
+	nonRoot := nmapTCPFlags(false)
+	if strings.Contains(nonRoot, "-sS") || strings.Contains(nonRoot, "-O") {
+		t.Fatalf("non-root flags must not include -sS/-O (nmap would quit), got %q", nonRoot)
+	}
+	if !strings.Contains(nonRoot, "-sT") {
+		t.Fatalf("non-root flags should use connect scan -sT, got %q", nonRoot)
+	}
+}
+
 func clearAIEnv(t *testing.T) {
 	for _, k := range []string{
 		"AI_PROVIDER", "AI_MODEL",
