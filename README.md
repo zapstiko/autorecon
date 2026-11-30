@@ -84,11 +84,27 @@ make build
 
 ## Self-Update
 
-Already installed? One command pulls the latest release and replaces your binary — **wherever it lives**:
+Already installed? One command pulls the latest release (**v1.1.1**) and replaces your binary — **wherever it lives**:
 
 ```bash
 autorecon -update        # user installs (~/go/bin, ~/bin, current dir, ...)
 sudo autorecon -update   # only needed for system dirs like /usr/local/bin
+```
+
+Example session:
+
+```console
+$ autorecon -update
+[*] Current version: v1.1.0
+[*] Platform: linux/amd64
+[*] Binary location: /usr/local/bin/autorecon
+[*] Latest version: v1.1.1
+[*] Downloading autorecon-linux-amd64 ...
+[+] Updated to v1.1.1 (/usr/local/bin/autorecon)
+[+] Restart autorecon to use the new version
+
+$ autorecon -version
+autorecon v1.1.1 (linux/amd64)
 ```
 
 How it stays safe:
