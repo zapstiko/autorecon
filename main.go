@@ -18,7 +18,7 @@ import (
 const (
 	defaultOutputDir = "results"
 	defaultWorkers   = 3
-	version          = "2.1.2"
+	version          = "2.1.3"
 )
 
 type appConfig struct {

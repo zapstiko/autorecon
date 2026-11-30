@@ -16,9 +16,13 @@ import (
 // Self-update
 //
 // Checks the latest GitHub release, downloads the prebuilt binary for the
-// current platform and atomically replaces the running executable.
+// current platform and atomically replaces the running executable — no
+// matter where it lives (./autorecon, ~/go/bin, /usr/local/bin, ...).
 //
-//   ./autorecon -update
+//   autorecon -update
+//
+// Safety: size verification against release metadata, .old backup with
+// automatic rollback, and clear sudo guidance for system-owned locations.
 // ---------------------------------------------------------------------------
 
 const latestReleaseAPI = "https://api.github.com/repos/zapstiko/autorecon/releases/latest"
@@ -32,6 +36,7 @@ type ghRelease struct {
 
 type ghAsset struct {
 	Name               string `json:"name"`
+	Size               int64  `json:"size"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
@@ -73,9 +78,47 @@ func fetchLatestRelease() (*ghRelease, error) {
 	return &rel, nil
 }
 
+// currentExecutable resolves the real binary path, warning about
+// environments where self-update cannot work.
+func currentExecutable() (string, error) {
+	execPath, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(execPath); err == nil {
+		execPath = real
+	}
+	if strings.Contains(execPath, "go-build") {
+		return "", fmt.Errorf("running via 'go run' — self-update unavailable; install with: go install github.com/zapstiko/autorecon@latest")
+	}
+	return execPath, nil
+}
+
+// updatePermissionError explains permission failures for global locations
+// and prints the exact command to fix them.
+func updatePermissionError(execPath string, err error) {
+	if os.IsPermission(err) {
+		fmt.Printf("[-] Permission denied writing to %s\n", filepath.Dir(execPath))
+		fmt.Println("[i] This binary lives in a system-wide location.")
+		fmt.Println("[i] Update it with elevated privileges:")
+		fmt.Printf("    sudo %s -update\n", execPath)
+		fmt.Println("[i] Or install to a user-writable location instead:")
+		fmt.Println("    go install github.com/zapstiko/autorecon@latest")
+		return
+	}
+	fmt.Printf("[-] Update failed: %v\n", err)
+}
+
 func selfUpdate() {
 	fmt.Printf("[*] Current version: v%s\n", version)
 	fmt.Printf("[*] Platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+
+	execPath, err := currentExecutable()
+	if err != nil {
+		fmt.Printf("[-] %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("[*] Binary location: %s\n", execPath)
 
 	latest, err := fetchLatestRelease()
 	if err != nil {
@@ -124,30 +167,60 @@ func selfUpdate() {
 		os.Exit(1)
 	}
 
-	execPath, err := os.Executable()
+	// Verify the download against the release metadata.
+	if asset.Size > 0 && int64(len(data)) != asset.Size {
+		fmt.Printf("[-] Download integrity check failed: got %d bytes, expected %d — aborting\n", len(data), asset.Size)
+		os.Exit(1)
+	}
+	if len(data) < 1024*1024 {
+		fmt.Printf("[-] Download looks truncated (%d bytes) — aborting\n", len(data))
+		os.Exit(1)
+	}
+
+	// Stage the new binary in the same directory as the target so the
+	// final rename is atomic (same filesystem) and works for global
+	// installs like /usr/local/bin, /opt/homebrew/bin, ~/go/bin, etc.
+	dir := filepath.Dir(execPath)
+	tmp, err := os.CreateTemp(dir, ".autorecon-update-*")
 	if err != nil {
-		fmt.Printf("[-] Could not locate current binary: %v\n", err)
+		updatePermissionError(execPath, err)
 		os.Exit(1)
 	}
-	if real, err := filepath.EvalSymlinks(execPath); err == nil {
-		execPath = real
+	defer os.Remove(tmp.Name())
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		updatePermissionError(execPath, err)
+		os.Exit(1)
 	}
-	if strings.Contains(execPath, "go-build") {
-		fmt.Println("[-] Running via 'go run' — self-update unavailable.")
-		fmt.Println("[i] Install instead: go install github.com/zapstiko/autorecon@latest")
+	if err := tmp.Close(); err != nil {
+		updatePermissionError(execPath, err)
+		os.Exit(1)
+	}
+	if err := os.Chmod(tmp.Name(), 0755); err != nil {
+		updatePermissionError(execPath, err)
 		os.Exit(1)
 	}
 
-	tmp := execPath + ".new"
-	if err := os.WriteFile(tmp, data, 0755); err != nil {
-		fmt.Printf("[-] Failed to write update: %v\n", err)
+	// Backup the current binary, swap in the new one, roll back on failure.
+	old := execPath + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(execPath, old); err != nil {
+		updatePermissionError(execPath, err)
 		os.Exit(1)
 	}
-	if err := os.Rename(tmp, execPath); err != nil {
-		os.Remove(tmp)
-		fmt.Printf("[-] Failed to replace binary: %v\n", err)
+	if err := os.Rename(tmp.Name(), execPath); err != nil {
+		_ = os.Rename(old, execPath) // roll back
+		updatePermissionError(execPath, err)
 		os.Exit(1)
 	}
+	_ = os.Remove(old)
 
-	fmt.Printf("[+] Updated to %s — restart autorecon to use the new version\n", latest.TagName)
+	fmt.Printf("[+] Updated to %s (%s)\n", latest.TagName, execPath)
+	fmt.Println("[+] Restart autorecon to use the new version")
+
+	if strings.Contains(execPath, "/go/bin/") || strings.Contains(execPath, "/go/pkg/") {
+		fmt.Println("[i] This location is managed by 'go install' — updating via")
+		fmt.Println("    'go install github.com/zapstiko/autorecon@latest' also works")
+	}
 }

@@ -78,13 +78,20 @@ make build
 
 ## Self-Update
 
-Already installed? One command pulls the latest release and replaces your binary:
+Already installed? One command pulls the latest release and replaces your binary — **wherever it lives**:
 
 ```bash
-./autorecon -update
+autorecon -update        # user installs (~/go/bin, ~/bin, current dir, ...)
+sudo autorecon -update   # only needed for system dirs like /usr/local/bin
 ```
 
-It checks GitHub Releases, downloads the build for your platform (`autorecon-<os>-<arch>`), and atomically swaps it in. If you're already on the latest version it tells you and exits.
+How it stays safe:
+
+- Shows exactly **which binary path** it is replacing before touching anything
+- **Verifies the download** against the release size metadata — truncated/corrupt downloads are aborted
+- Keeps a `.old` backup of the current binary and **rolls back automatically** if the swap fails
+- **Atomic rename** (staged in the same directory), so a global install is never left half-replaced
+- System-owned location without write permission? It prints the exact `sudo` command to run instead of failing silently
 
 ## Privileges
 
